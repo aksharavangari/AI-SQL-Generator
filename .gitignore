@@ -1,0 +1,10 @@
+.env
+.env.*
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.sqlite3
+.venv/
+.ipynb_checkpoints/
