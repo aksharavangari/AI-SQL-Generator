@@ -1,197 +1,152 @@
-"""Streamlit SQL and Python generator. Generated code is displayed, never run."""
+"""Streamlit SQL and Python generator. Generated code is displayed, never run.
 
-import hashlib
-import hmac
+This file is the Streamlit entry point and a backward-compatible façade:
+the implementation lives in the `sqlgen` package (Phase 3 modular
+architecture). Everything that existed before Phase 3 keeps working —
+callers and tests import the public API from this module, including
+`generate_code`, which routes through the app-level `genai` reference so
+mocked-SDK tests keep patching `app.genai`.
+"""
+
 import os
-import secrets
-import sqlite3
-from contextlib import closing
+import sys
 
-import pandas as pd
+try:
+    _HERE = os.path.dirname(os.path.abspath(__file__))
+except NameError:  # pragma: no cover - AppTest sets __file__, be safe anyway
+    _HERE = os.getcwd()
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 import streamlit as st
-from google import genai
+from google import genai  # noqa: F401 - re-exported (tests patch app.genai)
 
-ITERATIONS = 600_000
+from sqlgen import (  # noqa: F401 - re-exported for backward compatibility
+    auth,
+    config,
+    db,
+    examples,
+    quota,
+    store,
+    validation,
+)
+from sqlgen import session as session_mod
+from sqlgen.ai import GenerationError, build_prompt, clean_response  # noqa: F401
+from sqlgen.ai.client import (
+    DEFAULT_MODEL,  # noqa: F401
+    _api_error_message,  # noqa: F401
+    generate_code as _generate_code_impl,
+)
+from sqlgen.examples import (  # noqa: F401
+    DIALECTS,
+    EXAMPLES,
+    HIGHLIGHT_LANGUAGE,
+    SAMPLE_SCHEMAS,
+)
+from sqlgen.ui import components, shell, theme
+from sqlgen.ui.pages import generator as generator_page
 
+# ---------------------------------------------------------------------------
+# Configuration (call-time environment reads).
+# ---------------------------------------------------------------------------
+_env_int = config._env_int  # noqa: SLF001 - compatibility alias
+_env_flag = config._env_flag  # noqa: SLF001 - compatibility alias
+session_timeout_seconds = config.session_timeout_seconds
+login_max_attempts = config.login_max_attempts
+login_lockout_seconds = config.login_lockout_seconds
+registration_enabled = config.registration_enabled
+registration_min_password_length = config.registration_min_password_length
+generation_daily_limit = config.generation_daily_limit
+generation_max_input_chars = config.generation_max_input_chars
+schema_max_input_chars = config.schema_max_input_chars
+code_max_input_chars = config.code_max_input_chars
+gemini_timeout_seconds = config.gemini_timeout_seconds
+default_theme = config.default_theme
 
-def get_db():
-    return sqlite3.connect("users.db")
+# ---------------------------------------------------------------------------
+# Database.
+# ---------------------------------------------------------------------------
+get_db = db.get_db
+init_db = db.init_db
+table_names = db.table_names
 
+# ---------------------------------------------------------------------------
+# Authentication.
+# ---------------------------------------------------------------------------
+ITERATIONS = auth.ITERATIONS
+USERNAME_RE = auth.USERNAME_RE
+hash_password = auth.hash_password
+verify_password = auth.verify_password
+_attempt_store = auth._attempt_store  # noqa: SLF001 - compatibility alias
+login_lock_remaining = auth.login_lock_remaining
+_record_login_failure = auth._record_login_failure  # noqa: SLF001 - alias
+clear_login_failures = auth.clear_login_failures
+reset_login_attempts = auth.reset_login_attempts
+validate_registration = auth.validate_registration
+register_user = auth.register_user
+login_user = auth.login_user
+get_all_users = auth.get_all_users
 
-def hash_password(password):
-    salt = secrets.token_bytes(16)
-    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, ITERATIONS)
-    return f"pbkdf2_sha256${ITERATIONS}${salt.hex()}${key.hex()}"
+# ---------------------------------------------------------------------------
+# Session and quota.
+# ---------------------------------------------------------------------------
+session_alive = session_mod.session_alive
+_local_day = quota._local_day  # noqa: SLF001 - compatibility alias
+generation_used_today = quota.generation_used_today
+record_generation = quota.record_generation
+release_generation = quota.release_generation
+generation_remaining = quota.generation_remaining
 
-
-def verify_password(password, stored):
-    try:
-        algorithm, count, salt, expected = stored.split("$")
-        if algorithm != "pbkdf2_sha256" or int(count) != ITERATIONS:
-            return False
-        derived = hashlib.pbkdf2_hmac(
-            "sha256", password.encode(), bytes.fromhex(salt), ITERATIONS
-        )
-        return hmac.compare_digest(derived, bytes.fromhex(expected))
-    except (ValueError, AttributeError):
-        return False
-
-
-def init_db():
-    with closing(get_db()) as conn, conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password TEXT NOT NULL,
-                role TEXT NOT NULL
-            )
-        """)
-
-
-def register_user(username, password):
-    username = username.strip()
-    if not username or username.casefold() == "admin" or not password.strip():
-        return False
-    try:
-        with closing(get_db()) as conn, conn:
-            conn.execute(
-                "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
-                (username, hash_password(password), "user"),
-            )
-        return True
-    except sqlite3.IntegrityError:
-        return False
-
-
-def login_user(username, password):
-    username = username.strip()
-    if not username or not password:
-        return None
-    # The optional administrator is configured locally. Never trust a legacy
-    # seeded admin record, even when an old users.db is present.
-    if username.casefold() == "admin":
-        configured = os.environ.get("APP_ADMIN_PASSWORD", "")
-        if configured.strip() and hmac.compare_digest(password.encode(), configured.encode()):
-            return "admin", "admin"
-        return None
-
-    with closing(get_db()) as conn, conn:
-        row = conn.execute(
-            "SELECT id, password FROM users WHERE username=? AND role='user'",
-            (username,),
-        ).fetchone()
-        if not row or not isinstance(row[1], str):
-            return None
-        user_id, stored = row
-        if verify_password(password, stored):
-            return username, "user"
-        # Upgrade a legacy ordinary account only after a successful login.
-        if len(stored) == 64 and stored.isascii() and hmac.compare_digest(
-            stored, hashlib.sha256(password.encode()).hexdigest()
-        ):
-            changed = conn.execute(
-                "UPDATE users SET password=? WHERE id=? AND password=? AND role='user'",
-                (hash_password(password), user_id, stored),
-            )
-            if changed.rowcount == 1:
-                return username, "user"
-    return None
+# ---------------------------------------------------------------------------
+# Gemini.
+# ---------------------------------------------------------------------------
 
 
-def get_all_users():
-    with closing(get_db()) as conn:
-        return conn.execute(
-            "SELECT id, username, role FROM users WHERE role='user' ORDER BY id"
-        ).fetchall()
+def generate_code(api_key, language, description, schema=None):
+    """Backward-compatible entry point for code generation.
+
+    Passes this module's `genai` reference so tests can keep patching
+    `app.genai` with a fake SDK module.
+    """
+    return _generate_code_impl(api_key, language, description, schema=schema,
+                               genai_module=genai)
+
+
+# ---------------------------------------------------------------------------
+# UI compatibility helpers.
+# ---------------------------------------------------------------------------
+_render_copy_button = components.render_copy_button  # noqa: SLF001 - alias
 
 
 def show_login():
-    st.title("🔐 Login / Registration")
-    tab1, tab2 = st.tabs(["Login", "Register"])
-    with tab1:
-        with st.form("login", clear_on_submit=True):
-            username = st.text_input("Username", key="login_user")
-            password = st.text_input("Password", type="password", key="login_pass")
-            if st.form_submit_button("Login"):
-                user = login_user(username, password)
-                if user:
-                    st.session_state.username, st.session_state.role = user
-                    st.session_state.logged_in = True
-                    st.rerun()
-                st.error("Invalid credentials")
-    with tab2:
-        with st.form("register", clear_on_submit=True):
-            username = st.text_input("New Username", key="reg_user")
-            password = st.text_input("New Password", type="password", key="reg_pass")
-            if st.form_submit_button("Register"):
-                if register_user(username, password):
-                    st.success("Registration successful. Please log in.")
-                else:
-                    st.error("Enter a nonempty password and an available, nonempty username.")
-
-
-def generate_code(api_key, language, description):
-    prompt = (
-        f"Write {language} code for the following request. "
-        "Return just the code, without Markdown fences.\n\n" + description
-    )
-    with genai.Client(api_key=api_key) as client:
-        response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-            contents=prompt,
-        )
-        return (response.text or "").strip()
+    shell.show_login()
 
 
 def show_generator():
-    st.sidebar.text(f"👤 {st.session_state.username}")
-    st.sidebar.write(f"Role: {st.session_state.role}")
-    if st.sidebar.button("Logout"):
-        st.session_state.clear()
-        st.rerun()
+    generator_page.render(st.session_state.username)
 
-    if st.session_state.role == "admin":
-        st.sidebar.markdown("### 👑 Admin Panel")
-        if st.sidebar.button("View Registered Users"):
-            st.subheader("📋 Registered Users")
-            st.dataframe(pd.DataFrame(get_all_users(), columns=["ID", "Username", "Role"]))
 
-    st.title("🤖 AI SQL & Python Query Generator")
-    st.write("Describe your SQL or Python query in plain English.")
-    language = st.selectbox("Generate", ["SQL", "Microsoft SQL Server (T-SQL)", "Python"])
-    description = st.text_area(
-        "Describe your query:", height=150,
-        placeholder="Example: Find the top 5 customers by total purchase amount.",
-    )
-    st.caption("Your request goes to Gemini. Omit confidential data and review the result before use.")
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        st.info("Set GEMINI_API_KEY locally and restart Streamlit to enable generation.")
-    if st.button("Generate Code", disabled=not api_key):
-        if not description.strip():
-            st.warning("Please describe what you want the code to do.")
-            return
-        with st.spinner("Generating code..."):
-            try:
-                code = generate_code(api_key, language, description.strip())
-            except Exception:
-                st.error("Generation failed. Check your connection, Gemini key, model and quota.")
-                return
-        if code:
-            st.subheader("Generated code")
-            st.code(code, language="python" if language == "Python" else "sql")
-        else:
-            st.warning("The model returned no code. Try rephrasing your request.")
-
+# ---------------------------------------------------------------------------
+# Entry point.
+# ---------------------------------------------------------------------------
 
 def main():
-    st.set_page_config(page_title="AI SQL & Python Query Generator", layout="centered")
+    st.set_page_config(
+        page_title="AI SQL & Python Query Generator",
+        layout="wide",
+        page_icon="🤖",
+        initial_sidebar_state="auto",
+    )
+    # One centralized theme system applied before any page content renders.
+    theme.apply_theme()
     init_db()
-    if st.session_state.get("logged_in"):
-        show_generator()
+    logged_in = bool(st.session_state.get("logged_in"))
+    if logged_in and not session_alive():
+        logged_in = False
+    if logged_in:
+        shell.run()
     else:
-        show_login()
+        shell.show_login()
 
 
 if __name__ == "__main__":

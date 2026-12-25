@@ -1,0 +1,4 @@
+# Development / test dependencies — NOT required to run the app.
+# Install: pip install -r requirements-dev.txt
+pytest>=8,<10
+playwright>=1.45   # browser tests (tests/test_e2e.py); needs a Chromium binary
