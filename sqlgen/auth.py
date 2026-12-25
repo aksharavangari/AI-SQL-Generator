@@ -21,7 +21,15 @@ import threading
 import time
 from contextlib import closing
 
-import streamlit as st
+try:
+    import streamlit as st
+except Exception:
+    class _StFallback:
+        def cache_resource(self, fn=None, **kwargs):
+            if fn is None:
+                return lambda f: f
+            return fn
+    st = _StFallback()
 
 from . import config
 from .db import get_db
