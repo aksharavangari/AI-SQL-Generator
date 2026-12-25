@@ -8,3 +8,20 @@ __pycache__/
 *.sqlite3
 .venv/
 .ipynb_checkpoints/
+
+# Test artifacts
+.pytest_cache/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Backend
+backend/.env
+
+# Local databases / temp test artifacts
+users.db
+.tmp-vite.*
+test-results/
+playwright-report/
