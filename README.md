@@ -1,283 +1,262 @@
-# AI SQL & Python Query Generator
+# AI SQL & Python Code Generator
 
-Turn a plain-English request into SQL, Microsoft SQL Server (T-SQL),
-MySQL, PostgreSQL, SQLite, or Python code. This Streamlit app sends the
-request to Google Gemini and displays its response for review. It never
-executes the generated code or connects to your SQL Server.
+A full-stack developer workspace for generating, explaining, debugging, optimizing, and validating SQL and Python code using Google Gemini.
 
-## Features
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge&logo=render&logoColor=white)](https://ai-sql-generator-phuf.onrender.com)
+[![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Ready-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Gemini API](https://img.shields.io/badge/Google-Gemini%20API-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/)
 
-| Category | Capability |
-|---|---|
-| **Code Generation** | 6 dialects: SQL, T-SQL, MySQL, PostgreSQL, SQLite, Python |
-| **Schema-aware Generation** | Paste `CREATE TABLE` statements; queries use your real tables/columns |
-| **Code Explainer** | Beginner-friendly or technical walkthroughs of SQL/Python |
-| **Error Debugger** | Paste broken code + error message → corrected code + explanations |
-| **Optimizer** | Static analysis: potential issues, index suggestions, readability improvements |
-| **History** | Searchable, filterable log of all your generations with restore |
-| **Favourites** | Save, copy, download, and restore snippets |
-| **Dashboard** | Per-user stats: totals, by dialect/operation, recent activity, quota |
-| **Settings** | Dark/light theme, history toggle, explanation style, data wipe |
-| **Security** | PBKDF2-HMAC-SHA256 (600k), per-account rate limits, session timeout, quota |
-| **Admin** | Optional local admin panel (env-configured, legacy rows ignored) |
+**Live demo:** https://ai-sql-generator-phuf.onrender.com
 
-## Quick start
+> Current application: **React + FastAPI** (single-origin build served by FastAPI).
+> Legacy implementation: the original **Streamlit** app is preserved in `app.py` / `sqlgen/ui/` for reference and local legacy runs.
 
-```sh
-# Python 3.11+ recommended
-python -m pip install -r requirements.txt
-python -m streamlit run app.py --server.address 127.0.0.1
+## Overview
+
+AI SQL & Python Code Generator helps developers turn plain-English requests into database queries and Python code, then review and improve that code with explanation, debugging, optimization, validation, and schema-aware tools. The current version uses a React frontend and FastAPI backend, with SQLite for local use and PostgreSQL support for deployment.
+
+Generated SQL and Python code are **never automatically executed**.
+
+## Key Features
+
+- **Code generation** for SQL dialects and Python from natural-language prompts
+- **Schema-aware generation** using pasted `CREATE TABLE` statements
+- **AI explanation** (beginner/technical styles) for SQL and Python code
+- **AI debugging** with corrected code and change notes
+- **AI optimization** with static/performance suggestions
+- **Code validation** and SQL safety analysis
+- **SQL dialect conversion** (e.g., SQL/MySQL/PostgreSQL/SQLite/T-SQL)
+- **ER diagram visualization** from schema input (Mermaid)
+- **AI test case generation** and follow-up code assistant
+- **Authentication** (register/login/logout), protected routes, and user settings
+- **Dashboard, history, and favourites** for saved work
+- **Responsive UI** with light/dark theme support and Monaco editor (with mobile fallback)
+
+## Supported Languages / Dialects
+
+- SQL
+- Microsoft SQL Server (T-SQL)
+- MySQL
+- PostgreSQL
+- SQLite
+- Python
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    U[User Browser] --> FE[React + TypeScript Frontend]
+    FE -->|/api requests + cookies/CSRF| API[FastAPI Backend]
+    API --> AUTH[Auth / Sessions / Quotas]
+    API --> SVC[SQLGen Services]
+    SVC --> VAL[Validation / SQL Safety / Conversion / ER]
+    SVC --> AI[Gemini API Client]
+    API --> DB[(SQLite local / PostgreSQL production)]
+    AI --> G[Google Gemini]
 ```
 
-Open `http://127.0.0.1:8501`, register an account, and sign in.
+## Technology Stack
 
-## Enable code generation (one-time local setup)
+### Frontend
+- React 19 + TypeScript
+- Vite
+- Tailwind CSS
+- React Router
+- Monaco Editor (`@monaco-editor/react`)
+- Lucide icons
 
-The app reads `GEMINI_API_KEY` from the **process environment** or from
-**Streamlit secrets** (server-side). The key is never displayed, logged, or
-stored in browser storage.
+### Backend
+- FastAPI
+- Pydantic
+- Python `sqlgen` service modules (prompting, validation, conversion, ER, auth, quotas, storage)
+- Google Gen AI SDK (`google-genai`)
 
-### Option A — local secrets file (recommended for local use)
+### Database / Storage
+- SQLite (local/default)
+- PostgreSQL (deployment-ready path via `DATABASE_URL`)
+- Migration script: `scripts/migrate_sqlite_to_postgres.py`
 
-Create `.streamlit/secrets.toml` (this path is gitignored):
+### AI
+- Google Gemini API (server-side only)
+- Configurable model via `GEMINI_MODEL`
 
-```toml
-GEMINI_API_KEY = "your-gemini-api-key"
-```
+## Project Structure
 
-Then start the app normally:
-
-```sh
-python -m streamlit run app.py --server.address 127.0.0.1
-```
-
-### Option B — environment variable
-
-```sh
-python -c "import os, getpass, subprocess, sys; os.environ['GEMINI_API_KEY']=getpass.getpass('Gemini key: '); subprocess.run([sys.executable,'-m','streamlit','run','app.py','--server.address','127.0.0.1'], check=True)"
-```
-
-### Deployment
-
-Set `GEMINI_API_KEY` as a platform secret/environment variable in your hosting
-environment (do not commit it to source control).
-
-The app uses the Google Gen AI SDK. Default model: `gemini-3.5-flash-lite`.
-Set `GEMINI_MODEL` to choose another model available to your account.
-**Requests may use your paid quota.** Only send data you can share with Google.
-Review generated code before running it elsewhere.
-
-## Environment variables
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `GEMINI_API_KEY` | *(required for generation)* | Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model name |
-| `GEMINI_BASE_URL` | *(Google default)* | Override endpoint (for local mock testing) |
-| `GEMINI_TIMEOUT_SECONDS` | `30` | Request timeout |
-| `APP_ADMIN_PASSWORD` | *(unset → admin disabled)* | Password for `admin` login |
-| `LOGIN_MAX_ATTEMPTS` | `5` | Failed logins before lockout |
-| `LOGIN_LOCKOUT_SECONDS` | `300` | Lockout window |
-| `SESSION_TIMEOUT_SECONDS` | `1800` | Inactivity timeout (0 = never) |
-| `REGISTRATION_ENABLED` | `true` | Allow new accounts |
-| `REGISTRATION_MIN_PASSWORD_LENGTH` | `8` | Minimum password length |
-| `GENERATION_DAILY_LIMIT` | `0` (unlimited) | Generations per user per day |
-| `GENERATION_MAX_INPUT_CHARS` | `4000` | Prompt length limit |
-| `SCHEMA_MAX_INPUT_CHARS` | `8000` | Schema input length limit |
-| `CODE_MAX_INPUT_CHARS` | `8000` | Code input length limit (explain/debug/optimize) |
-| `DEFAULT_THEME` | `light` | Initial UI theme |
-
-All values are read **at call time** — no restart needed when changed.
-
-## Architecture
-
-```
-sqlgen/
-├── config.py          # environment configuration (call-time reads)
-├── db.py              # SQLite connection + additive migrations
-├── auth.py            # password hashing, registration, login, rate limiting
-├── session.py         # inactivity timeout
-├── quota.py           # per-user daily generation limits (atomic)
-├── validation.py      # input validation, schema parsing, mismatch detection
-├── examples.py        # example prompts & sample schemas
-├── store.py           # history, favourites, settings, dashboard stats
-├── ai/
-│   ├── prompts.py     # prompt builders (one per operation)
-│   ├── client.py      # hardened Gemini client (timeout, retries, error mapping)
-│   └── operations.py  # explain / correct / optimize wrappers
-└── ui/
-    ├── theme.py       # light/dark CSS, typography, responsive, accessibility
-    ├── components.py  # shared widgets (copy, download, quota, operation runner)
-    ├── shell.py       # sidebar navigation + page routing
-    └── pages/         # one module per view
-```
-
-`app.py` remains the Streamlit entry point and a **backward-compatible façade**:
-every symbol that existed before Phase 3 is re-exported so existing callers
-and tests keep working unchanged.
-
-## Testing
-
-### Default suite (no network, no paid calls)
-```sh
-.venv/bin/python -m pytest tests/ -q
-# 158 tests, ~23s
-```
-
-### End-to-end browser tests (Playwright + local mock Gemini)
-```sh
-E2E_SCREENSHOT_DIR=/tmp/screenshots .venv/bin/python -m pytest tests/test_e2e.py -m e2e -q
-# 3 tests, ~20s, requires Chromium
-```
-
-### Live API tests (opt-in, **may incur cost**)
-```sh
-RUN_API_TESTS=1 GEMINI_API_KEY=your-key .venv/bin/python -m pytest tests/ -m api -q
-# 2 tests, exercises real Gemini endpoint
-```
-
-### Dependency security audit
-```sh
-.venv/bin/pip-audit -r requirements.txt
-```
-
-## Screenshots
-
-| View | Description |
-|---|---|
-| Login / Register | Clean authentication with rate-limit feedback |
-| Dashboard | Per-user statistics derived from stored data |
-| Code Generator | 6 dialects, examples, optional schema panel, persisted output |
-| Schema Assistant | Parse & preview DDL, then hand off to Generator |
-| Code Explainer | Beginner/technical styles, downloadable Markdown |
-| Error Debugger | Paste code + error → corrected code + change list |
-| Optimizer | Static analysis with explicit assumptions |
-| History | Searchable, filterable, restorable, deletable |
-| Favourites | Saved snippets with copy/download/restore |
-| Settings | Theme, history toggle, explanation style, danger zone |
-
-![Dashboard screenshot](docs/dashboard.png) *(add screenshots to `docs/`)*
-
-## Limitations (honest)
-
-* **No code execution** — the app never runs generated SQL or Python.
-* **No database connections** — schema-aware generation only parses your
-  pasted DDL; it cannot introspect a live database.
-* **Static analysis only** — the Optimizer and mismatch detection are
-  conservative text-level checks. They can miss complex semantic issues
-  and may flag false positives. Always review before deploying.
-* **In-memory rate limits** — login lockout resets on process restart and
-  is per-worker under multi-process deployments (single-process demo).
-* **Single SQLite file** — not horizontally scalable; intended for local
-  or single-instance demo use.
-* **Pillow CVE-2026-137940** — transitive dependency via Streamlit 1.69.
-  The vulnerability requires crafted TIFF images and ImageMath divide/modulo;
-  this app does not process images, so impact is negligible.
-* **API key in process env** — the app reads `GEMINI_API_KEY` directly.
-  It never writes it to disk, logs, session state, or the database.
-* **Admin password compared unstripped** — trailing whitespace in
-  `APP_ADMIN_PASSWORD` becomes part of the password (baseline behaviour).
-
-## Extending
-
-* **Add a dialect**: append to `EXAMPLES` in `sqlgen/examples.py` and the
-  `HIGHLIGHT_LANGUAGE` mapping.
-* **Add an AI operation**: write a prompt builder in `sqlgen/ai/prompts.py`,
-  a wrapper in `sqlgen/ai/operations.py`, and a page in `sqlgen/ui/pages/`.
-* **Persist to another DB**: replace `sqlgen/db.get_db()` and the
-  `CREATE TABLE` statements in `sqlgen/db.init_db()`; the rest of the
-  package uses the connection helper only.
-* **Custom theme**: edit the `DARK`/`LIGHT` palettes in `sqlgen/ui/theme.py`
-  (contrast assertions in `tests/test_theme.py` will catch regressions).
-
-## Project structure (key files)
-
-```
+```text
 AI-SQL-Generator/
-├── app.py                      # Streamlit entry point (façade)
-├── requirements.txt            # runtime deps
-├── requirements-dev.txt        # pytest, playwright
-├── pytest.ini                 # markers: api, e2e
-├── sqlgen/                    # application package (Phase 3+)
-│   ├── __init__.py
-│   ├── config.py
-│   ├── db.py
-│   ├── auth.py
-│   ├── session.py
-│   ├── quota.py
-│   ├── validation.py
-│   ├── examples.py
-│   ├── store.py
-│   ├── ai/
-│   │   ├── __init__.py
-│   │   ├── prompts.py
-│   │   ├── client.py
-│   │   └── operations.py
-│   └── ui/
-│       ├── __init__.py
-│       ├── theme.py
-│       ├── components.py
-│       ├── shell.py
-│       └── pages/
-│           ├── __init__.py
-│           ├── login.py
-│           ├── generator.py
-│           ├── schema_assistant.py
-│           ├── explainer.py
-│           ├── debugger.py
-│           ├── optimizer.py
-│           ├── dashboard.py
-│           ├── history.py
-│           ├── favourites.py
-│           └── settings.py
-├── tests/
-│   ├── conftest.py            # isolated DB, clean env, local_gemini
-│   ├── test_auth.py           # 19
-│   ├── test_security.py       # 17
-│   ├── test_generation.py     # 15
-│   ├── test_ui.py             # 28
-│   ├── test_e2e.py            # 3 (Playwright)
-│   ├── test_api_live.py       # 2 (opt-in)
-│   ├── test_validation.py     # 21
-│   ├── test_ai_operations.py  # 26
-│   ├── test_store.py          # 22
-│   └── test_theme.py          # 8
+├── frontend/                  # React + TypeScript app (Vite)
+│   ├── src/pages/             # Dashboard, Generator, Schema, Validator, etc.
+│   ├── src/components/        # Layout/editor/shared UI
+│   └── src/api.ts             # API client
+├── backend/                   # FastAPI app
+│   └── app/
+│       ├── main.py            # API app, middleware, SPA static serving
+│       ├── routes/api.py      # REST endpoints
+│       ├── db.py              # Web sessions / DB init
+│       └── config.py          # Environment config
+├── sqlgen/                    # Core business logic (shared by backends)
+│   ├── ai/                    # Gemini client + prompts + operations
+│   ├── ui/                    # Legacy Streamlit UI (preserved)
+│   ├── auth.py                # Auth/password hashing
+│   ├── store.py               # History/favourites/settings/revisions
+│   ├── validator.py           # Code validation / SQL safety
+│   ├── converter.py           # SQL dialect conversion
+│   └── er.py                  # ER/Mermaid generation
+├── scripts/
+│   └── migrate_sqlite_to_postgres.py
+├── tests/                     # Pytest suite (API/unit/e2e/visual)
+├── app.py                     # Legacy Streamlit entry point
+├── run-local.sh               # Local full-stack dev runner
+├── run-backend-prod.sh        # Production backend start helper
+├── requirements.txt           # Legacy/Streamlit dependencies
+├── requirements-backend.txt   # Backend runtime dependencies
 └── README.md
 ```
 
-## License
+## Local Setup (Current React + FastAPI App)
 
-MIT — see `LICENSE` (add one if you publish).
+### Prerequisites
+- Python 3.11+ (recommended)
+- Node.js + npm
 
-## Author
+### 1. Install backend dependencies
 
-Akshara Vangari
-## Full-stack (React + FastAPI) local run
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-backend.txt
+```
+
+For the legacy Streamlit app instead:
+
+```bash
+pip install -r requirements.txt
+```
+
+### 2. Install frontend dependencies
+
+```bash
+cd frontend
+npm install
+cd ..
+```
+
+### 3. Configure environment (placeholders only)
+
+Create a local `.env` (do not commit) or export environment variables:
+
+```bash
+# Required for AI features
+GEMINI_API_KEY=your_gemini_api_key_here
+
+# Optional
+GEMINI_MODEL=gemini-3.5-flash-lite
+GENERATION_DAILY_LIMIT=20
+APP_ENV=development
+FRONTEND_ORIGIN=http://localhost:5173
+COOKIE_SECURE=false
+TRUSTED_PROXY_HOPS=0
+RATE_LIMIT_PER_MINUTE=120
+MAX_BODY_BYTES=1000000
+```
+
+You can also use a local `.streamlit/secrets.toml` (gitignored) for `GEMINI_API_KEY` compatibility with the legacy/local flow.
+
+### 4. Run locally
 
 ```bash
 ./run-local.sh
 ```
 
-- Backend: `http://127.0.0.1:8000/api/health`
-- Frontend: `http://127.0.0.1:5173`
+- Frontend: http://127.0.0.1:5173
+- Backend health: http://127.0.0.1:8000/api/health
 
-The script loads `.env` if present (never commit secrets). Gemini key is read server-side from
-`GEMINI_API_KEY` env var or `.streamlit/secrets.toml` (gitignored). Default DB is local SQLite (`users.db`).
-
-## PostgreSQL (optional, deployment-oriented)
-
-Set `DATABASE_URL=postgresql://user:pass@host:5432/dbname` before starting backend. The app initializes schema on startup.
-For safe migration from SQLite to PostgreSQL (disposable/target DB), use:
+Legacy Streamlit app (preserved):
 
 ```bash
-SQLITE_PATH=/path/to/users.db DATABASE_URL=postgresql://... .venv/bin/python scripts/migrate_sqlite_to_postgres.py
+python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Migration copies data without deleting the source DB. Verify counts/hashes on disposable target before any cutover.
+## Environment Variables
 
-## Free-tier deployment notes (prepare only)
+| Variable | Purpose | Example / Default |
+|---|---|---|
+| `GEMINI_API_KEY` | Gemini API key (server-side only) | `your_gemini_api_key_here` |
+| `GEMINI_MODEL` | Gemini model name | `gemini-3.5-flash-lite` |
+| `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout | `30` |
+| `DATABASE_URL` | PostgreSQL connection string (optional) | `postgresql://user:password@host:5432/dbname` |
+| `SQLITE_PATH` | Local SQLite path | `users.db` |
+| `APP_ENV` | Environment mode | `development` / `production` |
+| `FRONTEND_ORIGIN` | Allowed frontend origin (CORS) | `http://localhost:5173` |
+| `COOKIE_SECURE` | Secure cookies (auto-true in production) | `false` / `true` |
+| `COOKIE_SAMESITE` | Session cookie SameSite policy | `lax` |
+| `SESSION_TTL_SECONDS` | Session lifetime | `604800` |
+| `TRUSTED_PROXY_HOPS` | Trusted proxy hops for client IP parsing (`0` = ignore XFF) | `0` |
+| `GENERATION_DAILY_LIMIT` | Per-user daily AI generation limit (`0` = unlimited) | `20` recommended for public use |
+| `RATE_LIMIT_PER_MINUTE` | Basic per-IP request limit | `120` |
+| `MAX_BODY_BYTES` | Max request body size | `1000000` |
+| `APP_DB_CWD` | Working dir for DB resolution (local/testing) | project root |
 
-- Frontend can be built (`cd frontend && npm run build`) and hosted on a static host; backend needs a Python host with HTTPS.
-- Use managed Postgres for persistence; SQLite files on ephemeral free tiers may be lost on restart.
-- Set secrets as environment variables (`GEMINI_API_KEY`, `DATABASE_URL`, session/CORS settings). Never commit `.env`/secrets.
-- Free tiers may sleep/cold-start and have Gemini/API quota limits; validate before public use.
+## Deployment (Render + Neon)
+
+The live demo is deployed as a single-origin web service:
+
+- **Render** hosts the FastAPI service and serves the built React frontend.
+- **Neon** provides persistent PostgreSQL.
+
+Typical production setup:
+
+- Build command: `pip install -r requirements-backend.txt && cd frontend && npm ci && npm run build`
+- Start command: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+- Set `APP_ENV=production`, `DATABASE_URL`, `GEMINI_API_KEY`, `FRONTEND_ORIGIN`, and a finite `GENERATION_DAILY_LIMIT`.
+
+For a safe SQLite -> PostgreSQL copy (disposable verification first):
+
+```bash
+SQLITE_PATH=/path/to/source.db DATABASE_URL=postgresql://... python scripts/migrate_sqlite_to_postgres.py
+```
+
+The migration script copies data to the target database and does not delete the source database.
+
+## Testing and Verification (Current Evidence)
+
+Local/CI-style checks used in this workspace:
+
+- Python tests (default): `183 passed, 12 deselected, 1 warning`
+- Targeted API/Postgres tests: `7 passed, 1 warning` (includes disposable real PostgreSQL integration test)
+- Frontend tests (Vitest/RTL): `2 files, 3 tests passed`
+- Frontend build: passed
+- Frontend typecheck: passed
+- Backend-only production dependency audit (`requirements-backend.txt`): no known vulnerabilities found
+
+Note: one legacy Streamlit e2e/visual test has a known timeout in headless runs (`test_persistent_global_theme`); it is not weakened.
+
+## Security Controls and Known Limitations
+
+### Security controls
+- Server-side Gemini API key handling (not exposed to browser)
+- Password hashing with PBKDF2-HMAC-SHA256
+- Session cookies (HttpOnly) + CSRF protection on mutating requests
+- Server-side auth/role/ownership checks
+- Basic per-IP rate limiting and request body size limits
+- Trusted-proxy hop setting for XFF handling (default ignores forwarded headers)
+- CORS origin configuration
+
+### Known limitations
+- Generated SQL/Python code is not executed or sandbox-run by the app (by design).
+- AI output may be incorrect; users should review before use.
+- Free-tier hosting/database plans may have sleep/cold starts, quotas, or expiry/limits (verify provider terms before production use).
+- Rate limiting is in-memory (single-process) and not distributed.
+- Full browser/device matrix and some end-to-end workflow coverage are still limited.
+- The legacy Streamlit dependency path is separate from the backend production runtime.
+
+## Legacy Streamlit Version
+
+The original Streamlit implementation remains in this repository (`app.py`, `sqlgen/ui/`) for compatibility/reference. The actively deployed application is the React + FastAPI version.
+
+## License
+
+No license file is currently included in this repository.
